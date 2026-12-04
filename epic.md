@@ -1,7 +1,5 @@
 # NSE Technical Analysis App (Go, local-first) - Epic and Backlog
 
-> **BASELINE PART 1 OF 2 - INCOMPLETE** (E00-S06): remaining sections arrive in part 2; this marker is removed by part 2.
-
 **v1.0 — Approved Planning Baseline**
 **Document status: APPROVED PLANNING BASELINE (owner acceptance recorded 2026-12-04; promoted from the v0.3 Final Review Candidate after the final deterministic checks).** This is the planning source of truth. **Acceptance of the baseline does NOT authorize any individual story**: every story keeps its own status and needs its own owner approval/authorization (section 1). The only story authorized to execute next is E00-S06. No implementation, scaffolding, CI, or architecture documents exist or may be created until the relevant story is approved/authorized.
 Version: 1.0 (accepted 2026-12-04; content identical to v0.3 apart from the acceptance record below).
@@ -365,4 +363,257 @@ Architecture here is Light: a short design note that may live inside E03-S01. Ke
 | E05-S08 | Rights, merger, demerger and unsupported-action handling policy and tests | M2 | E05-S06 | M | Draft - Not Approved | - | (1) Documented policy per type: adjust only if reliable and confirmed, otherwise flag or exclude affected observations (`needs-review`); (2) never silently produce incorrect results; (3) synthetic and owner-supplied cases |
 | E05-S09 | Dataset version/hash and reproducibility guarantee | M2 | E05-S06, E04-S05 | M | Draft - Not Approved | - | (1) Dataset version = deterministic content hash over the accepted observation revisions, CONFIRMED actions, adjustment config and the revision selection rule; (2) identical inputs + config + code version => identical hash and outputs (test); a previous run can be reproduced from its recorded dataset version even after later corrections; (3) API for recording the version in each analysis run |
 
+
+### E06 Ingestion and the primary provider (M1; ONE provider, validate/quarantine on ingest)
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E06-S01 | ARCH (Standard): provider interface and ingestion pipeline (`docs/architecture/data-ingestion.md`) | M1 | E04-S01, E05-S01, E01-S09 | M | Draft - Not Approved | - | (1) Tier Standard; topics 1,4,6,8,10,12,13,15,17,18; (2) provider interface (bulk file vs per-symbol), provenance, rate limiting/backoff, caching, ToS controls (kill switch); (3) resumable backfill/incremental; ingest-time validation and quarantine hook; (4) single provider; multi-provider/failover recorded as extension point only; (5) Authorization and Acceptance recorded |
+| E06-S02 | Provider interface, contract test suite, recorded-fixture harness | M1 | E06-S01, E02-S05, E02-S06 | M | Draft - Not Approved | - | (1) Interface + reusable contract tests; (2) fixture recorder/replay with no live network; (3) sample fake provider |
+| E06-S03 | HTTP client: timeouts, compliant rate limiting, cancellation, bounded retries | M1 | E06-S01, E02-S05 | M | Draft - Not Approved | - | (1) Per-host rate limiter within the provider's terms; request timeouts; context cancellation honoured; (2) bounded retries with jittered backoff, honouring Retry-After; (3) cancel/retry tests with a fake clock; (4) User-Agent and kill-switch configurable; (5) circuit breaker or adaptive resilience only if E06-S01/E01 findings show provider behaviour that needs it |
+| E06-S04 | Raw response cache and provenance recording | M1 | E06-S03, E04-S04 | M | Draft - Not Approved | - | (1) Content-hash keyed disk cache with size cap/TTL; (2) provenance row per fetch (source, URL pattern, time, hash); (3) offline replay from cache test |
+| E06-S05 | Provider adapter: the single primary source chosen in E01-S09 | M1 | E06-S02, E06-S03, E06-S04, E05-S02 | L | Draft - Not Approved | - | (1) Passes contract suite on recorded fixtures; (2) parser errors explicitly on unknown schema; (3) maps source symbols to instruments; (4) PR plan: PR1 transport+parsing+fixtures, PR2 mapping, PR3 error handling; each <=400 lines |
+| E06-S07 | Backfill and incremental-update orchestrator with ingest-time validation | M1 | E06-S05, E05-S04, E04-S05, E07-S05 | M | Draft - Not Approved | - | (1) Resumable checkpointed backfill; idempotent daily update skipping non-trading days; identical re-fetched observations are no-ops and changed ones become new revisions (never overwrites); (2) every bar passes E07 validation before storage; failing bars are quarantined, not stored as trusted; run summary counts accepted/quarantined/revised; (3) bounded concurrency within rate limits; (4) end-to-end fixture test into a temp DB |
+
+
+### E07 Data quality (M1 ingest-time gate; M2 analysis gate)
+Reconciliation across sources is Deferred (D-01).
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E07-S01 | ARCH (Standard): data quality, quarantine and status model (`docs/architecture/data-quality.md`) | M1 | E04-S01, E06-S01 | M | Draft - Not Approved | - | (1) Tier Standard; topics 1,4,6,7,10,12,15,18; (2) rule catalogue with severities; (3) quarantine vs fix policy (no silent mutation); (4) status semantics per section 10 (TRUSTED / DEGRADED / UNTRUSTED), propagation contract to CLI, API, viewer, scanner and ranking; (5) quantitative thresholds are decided HERE using feasibility evidence - none are invented in this backlog; (6) Authorization and Acceptance recorded |
+| E07-S02 | OHLCV invariants, calendar-gap and staleness checks | M1 | E07-S01, E02-S06, E05-S04 | M | Draft - Not Approved | - | (1) high/low bounds, non-negative, zero-volume, duplicate dates; (2) gap detection vs calendar excluding suspensions; (3) staleness per symbol; (4) table tests with seeded defects |
+| E07-S03 | Discontinuity, outlier and volume-anomaly detection (FLAG ONLY) | M2 | E07-S02, E05-S05 | M | Draft - Not Approved | - | (1) Unexplained large jumps are FLAGGED as suspected corporate actions with candidate ratio, for owner/source review; never written as CONFIRMED actions; (2) jumps matching a CONFIRMED action are not flagged; (3) volume spike/zero anomalies with documented thresholds; (4) false-positive fixture of genuine moves |
+| E07-S05 | Quarantine, quality flags and per-symbol quality status | M1 | E07-S02, E04-S04 | M | Draft - Not Approved | - | (1) Quarantined bars excluded from trusted reads and never silently substituted; (2) per-symbol/series status TRUSTED/DEGRADED/UNTRUSTED using thresholds fixed by E07-S01; (3) quality report struct incl. affected capabilities; (4) scanner/viewer-facing API; (5) raw data and quality issues stay inspectable even when UNTRUSTED |
+| E07-S06 | Analysis data-quality gate and status propagation | M2 | E07-S05, E07-S03 | M | Draft - Not Approved | - | (1) UNTRUSTED: affected technical analysis is refused (distinct exit code/error) and no trusted score, signal or ranking is produced; DEGRADED: analysis runs only where the data supports the calculation, with warnings and affected capabilities visible; TRUSTED: normal; (2) status carried in CLI text/JSON/CSV, API JSON and viewer; (3) tests for stale, gap, quarantined and flagged-discontinuity inputs; (4) no analytical path bypasses the gate; diagnostic inspection of raw data and quality issues is still allowed |
+
+
+### E08 Indicator library (M2; core indicators only; pure computation)
+Core: SMA, EMA, RSI, MACD, ATR, ADX, Bollinger Bands, relative volume, OBV, rolling 52-week high/low (E08-S09). Additional indicators are Deferred (D-09..D-11; relative strength vs an index only in D-11). Reference values for golden tests: ASSUMPTION - determined in E08-S02.
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E08-S01 | ARCH (Light): indicator library and 52-week window semantics (`docs/architecture/indicators.md`) | M2 | E02-S01 | S | Draft - Not Approved | - | (1) Tier Light; topics 4,6,10,18; (2) own implementation vs library decision; (3) warm-up/NaN semantics, Wilder vs standard smoothing; registry and parameter schema; (4) decide whether the rolling 52-week high/low uses a calendar-based window or a documented trading-session approximation, and which adjusted price fields feed it; (5) Authorization and Acceptance recorded |
+| E08-S02 | Indicator interface, warm-up semantics, golden-test methodology | M2 | E08-S01, E02-S05, E02-S06 | M | Draft - Not Approved | - | (1) `Indicator` contract with valid-from index; (2) golden fixture format and tolerances; (3) reference source written up; (4) one trivial indicator proves the pipeline |
+| E08-S03 | SMA and EMA | M2 | E08-S02 | M | Draft - Not Approved | - | (1) Golden tests; (2) warm-up tested; (3) streaming equals batch |
+| E08-S04 | RSI (Wilder) | M2 | E08-S02 | S | Draft - Not Approved | - | (1) Golden tests; (2) Wilder smoothing vs reference; (3) flat-price/zero-range edge cases; 0-100 bound |
+| E08-S05 | MACD and Bollinger Bands | M2 | E08-S03 | M | Draft - Not Approved | - | (1) Golden tests; (2) parameters validated; (3) population vs sample std-dev documented and tested |
+| E08-S06 | True Range, ATR, ADX/DMI | M2 | E08-S02 | M | Draft - Not Approved | - | (1) Golden tests (Wilder); (2) gap handling on adjusted data; (3) ATR% helper |
+| E08-S07 | OBV, volume SMA, relative volume | M2 | E08-S03 | M | Draft - Not Approved | - | (1) Golden tests; (2) zero-volume handling; (3) relative volume windows use trading sessions |
+| E08-S08 | Property-based tests and benchmarks | M2 | E08-S03, E08-S04, E08-S05, E08-S06, E08-S07, E08-S09 | M | Draft - Not Approved | - | (1) Properties: determinism, bounds, prefix invariance; (2) per-indicator benchmarks for 2,500 symbols x 15y; (3) allocation goals recorded |
+| E08-S09 | Rolling 52-week high/low and distance from high/low | M2 | E08-S02 | M | Draft - Not Approved | - | (1) Rolling 52-week high and low per the window semantics accepted in E08-S01, computed on the split/bonus-adjusted series (same adjusted-price semantics as other indicators); (2) distance from the rolling high and low (absolute and percentage); (3) insufficient historical coverage returns an explicit insufficient-history result, never a silently partial value; (4) deterministic golden tests and a truncation-invariance test (window ends at the evaluation bar, no look-ahead); (5) one function reused by `analyze`, scanner and ranking |
+
+
+### E09 Price structure and chart patterns (M2 structure; M3 core patterns)
+Core price structure: support/resistance, breakouts/breakdowns (M2). Core patterns: double top/bottom, triangles, flags, common candlesticks (M3). Complex patterns Deferred (D-12..D-14). Results include type, span, key levels, parameters, pattern quality (evidence) score, evidence list, invalidation level; "as of bar t" uses only data <= t. The score is NOT a probability of success (AR10).
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E09-S01 | ARCH (Standard): pattern detection and signal lifecycle (`docs/architecture/pattern-detection.md`) | M2 | E08-S01, E02-S06 | M | Draft - Not Approved | - | (1) Tier Standard; topics 1,4,6,7,10,15,17,18; (2) pivot definition with confirmation lag, ATR-normalised tolerances; (3) common result schema and evidence-score outline; (4) signal lifecycle model separating formation time, earliest detection time, confirmation time, subsequent invalidation time and historical outcome-evaluation time; a signal detected at T uses only information available at or before T; (5) look-ahead rule and test approach (truncation invariance, score immutability); core pattern list rationale; (6) Authorization and Acceptance recorded |
+| E09-S02 | Pattern spec types, registry, result model | M2 | E09-S01, E08-S02 | M | Draft - Not Approved | - | (1) Parameter schema with defaults/validation; (2) detector registry; (3) JSON-serialisable result with data-quality status field and the lifecycle time fields; (4) later invalidation/outcome are separate linked events and never rewrite the original detection record |
+| E09-S03 | Swing pivot detection (confirmed pivots) | M2 | E09-S02 | M | Draft - Not Approved | - | (1) N-bar and ATR-threshold variants; (2) pivot emitted only after confirmation; the record carries formation time and confirmation time (lag tested); (3) golden tests on hand-labelled series |
+| E09-S04 | Look-ahead bias test harness | M2 | E09-S03 | M | Draft - Not Approved | - | (1) Result at bar t on the full series equals the result on the series truncated at t; (2) appending future bars never changes an earlier detection record or score (immutability test); (3) reusable by every detector; (4) catches a deliberately leaking detector |
+| E09-S05 | Support/resistance zone detection | M2 | E09-S03, E08-S06 | M | Draft - Not Approved | - | (1) Clusters pivots into zones with strength (touches, recency); (2) ATR-based width; (3) deterministic ordering |
+| E09-S06 | Trendline fitting | M3 | E09-S03 | M | Draft - Not Approved | - | (1) Lines through pivots with tolerance; (2) slope/touch metrics; (3) log vs linear scale tested |
+| E09-S07 | Candlestick patterns (engulfing, hammer, shooting star, doji, harami, morning/evening star) | M3 | E09-S02, E09-S04 | M | Draft - Not Approved | - | (1) Numeric definitions with parameters; (2) table tests incl. near-miss negatives; (3) optional trend-context parameter |
+| E09-S08 | Breakout/breakdown detection with volume confirmation (detection only) | M2 | E09-S05, E09-S04, E08-S07 | M | Draft - Not Approved | - | (1) Close-based break beyond a zone with ATR buffer, both directions, using only data at or before the detection bar; (2) relative-volume confirmation flag computed at the detection/confirmation bar only; (3) the detection score is never changed by later bars; a later failed breakout is recorded as a separate subsequent invalidation event, and outcome evaluation belongs to E12; (4) passes the E09-S04 harness |
+| E09-S09 | Double top / double bottom | M3 | E09-S03, E09-S04 | M | Draft - Not Approved | - | (1) Peak similarity tolerance, trough depth rules; (2) neckline-break confirmation; (3) golden tests |
+| E09-S11 | Triangles (ascending, descending, symmetrical) | M3 | E09-S06, E09-S04 | M | Draft - Not Approved | - | (1) Converging trendlines with minimum touches; (2) breakout-direction evidence; (3) golden tests |
+| E09-S12 | Flags | M3 | E09-S06, E09-S04 | M | Draft - Not Approved | - | (1) Pole strength, consolidation slope/depth rules; (2) volume contraction evidence; (3) golden tests |
+| E09-S14 | Pattern quality (evidence) score model and labelled fixtures | M3 | E09-S07, E09-S09, E09-S11, E09-S12 | M | Draft - Not Approved | - | (1) Transparent additive score (geometry, volume, trend context) with documented weights, deterministic, bounded 0-1, computed from information available at the detection time only; (2) named "pattern quality score"/"evidence score" everywhere, never "probability/confidence of success"; output carries the disclaimer that it is a heuristic, not a probability; (3) labelled owner-curated fixtures with expected detections |
+
+
+### E10 Scanner engine (M3; Go-coded or simple typed scans, no rule language)
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E10-S01 | ARCH (Standard): scanner engine (`docs/architecture/scanner-engine.md`) | M3 | E08-S01, E09-S01, E04-S01 | M | Draft - Not Approved | - | (1) Tier Standard; topics 1,4,6,8,10,11,16,17,18; (2) scan definitions as Go-coded or simple typed config, with an extension point for a later rule language (D-04, not designed here); (3) batch model, worker pool, memory budget, indicator reuse; (4) result schema with dataset version and data-quality status; explicit policy for DEGRADED and UNTRUSTED symbols (UNTRUSTED excluded from scoring and ranking and reported in diagnostics; DEGRADED handled only for supported calculations and labelled); (5) Authorization and Acceptance recorded |
+| E10-S02 | Typed scan definition and validation | M3 | E10-S01 | M | Draft - Not Approved | - | (1) Typed config structs parsed and validated; (2) errors cite field and suggest fixes; (3) unknown indicator/pattern rejected; (4) fuzz test of config loader |
+| E10-S03 | Scan evaluator over indicator and pattern outputs | M3 | E10-S02, E08-S02, E09-S02 | M | Draft - Not Approved | - | (1) Boolean/comparison/cross/lookback conditions per symbol/as-of date; (2) deterministic; (3) no-look-ahead tests via E09-S04 harness |
+| E10-S04 | Universe batch runner (worker pool, bounded memory, quality gate) | M3 | E10-S03, E04-S05, E07-S06, E05-S03 | M | Draft - Not Approved | - | (1) Bounded workers streaming symbols; (2) cancel and per-symbol error isolation; (3) UNTRUSTED symbols are excluded from scoring and ranking and listed in diagnostics (never silently dropped); DEGRADED symbols are processed only for supported calculations, labelled, and handled by the explicit policy from E10-S01/E11-S01; (4) memory test on a synthetic 2,500-symbol universe; results identical regardless of worker count |
+| E10-S05 | Built-in scan presets and liquidity/universe filters | M3 | E10-S03, E09-S08, E07-S06, E08-S09 | M | Draft - Not Approved | - | (1) Presets (breakout with volume, momentum, oversold in uptrend, near 52-week high using the E08-S09 function) as typed definitions; (2) min turnover/price, series and data-quality filters; (3) preset tests on fixtures |
+| E10-S06 | Scan result persistence and history | M3 | E10-S04, E04-S02, E05-S09 | M | Draft - Not Approved | - | (1) Stores results with scan version, dataset hash, config hash, quality status; (2) query previous runs; (3) migration included |
+| E10-S07 | Scanner performance benchmark and budget test | M3 | E10-S04 | M | Draft - Not Approved | - | (1) Reproducible synthetic benchmark; (2) budgets recorded; (3) hotspot notes |
+
+
+### E11 Ranking, evidence score, explainability (M3)
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E11-S01 | ARCH (Standard): scoring, ranking, explainability, risk levels (`docs/architecture/ranking-explainability.md`) | M3 | E10-S01, E09-S01 | M | Draft - Not Approved | - | (1) Tier Standard; topics 1,4,6,10,15,17,18; (2) evidence-score components, normalisation, weights; (3) explanation model (evidence, counter-evidence, risks); (4) ATR risk-level method, liquidity/volatility flags; (5) ranking behaviour for DEGRADED inputs and exclusion of UNTRUSTED symbols; (6) non-advice and not-a-probability language rules; (7) Authorization and Acceptance recorded |
+| E11-S02 | Evidence-score components (trend, momentum, volume, pattern) | M3 | E11-S01, E10-S03, E09-S14 | M | Draft - Not Approved | - | (1) Each component bounded, documented; (2) structured evidence strings; (3) component named evidence score, with disclaimer field; (4) golden tests |
+| E11-S03 | Weighting, normalisation, deterministic ranking | M3 | E11-S02 | M | Draft - Not Approved | - | (1) Configurable validated weights; (2) stable tie-break (score, then symbol); (3) identical order across runs and worker counts; (4) explicit treatment of DEGRADED inputs (labelled, ranked only on supported components, never mixed silently with TRUSTED); UNTRUSTED symbols never receive a trusted rank |
+| E11-S04 | ATR-based reference risk levels | M3 | E11-S02, E08-S06 | M | Draft - Not Approved | - | (1) Documented formulas; (2) labelled reference levels, not recommendations; (3) golden tests incl. gaps |
+| E11-S05 | Deterministic evidence-and-risk narrative | M3 | E11-S03, E11-S04 | M | Draft - Not Approved | - | (1) Template text from structured evidence (no AI); (2) always lists >=1 risk incl. data quality and liquidity; (3) snapshot tests |
+| E11-S06 | Disclaimer, score-semantics guard and liquidity/volatility flags | M3 | E11-S05 | S | Draft - Not Approved | - | (1) Output cannot render without disclaimer and quality status (test enforced); (2) test/lint rejects the words probability/likelihood-of-success next to scores; (3) liquidity and volatility flags with thresholds; (4) advice-phrase wording checklist |
+
+
+### E12 Basic historical signal validation (M4; NOT a strategy backtester)
+Full strategy backtesting is Deferred (D-06).
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E12-S01 | ARCH (Standard): basic signal-outcome validation methodology (`docs/architecture/signal-validation.md`) | M4 | E11-S01, E10-S01, E05-S01 | M | Draft - Not Approved | - | (1) Tier Standard; topics 1,4,8,10,15,18; (2) fixed-horizon forward-return/outcome definition using the signal lifecycle (outcome-evaluation time is distinct from detection time); point-in-time universe; adjustment leakage; revisions and corporate-action knowledge limited to what was available at the evaluation time, or the limitation stated explicitly; multiple-testing and overfitting caveats; (3) sample-size and survivorship caveats; explicit out-of-scope list (no strategy simulation); (4) Authorization and Acceptance recorded |
+| E12-S02 | Fixed-horizon forward-outcome study of detected signals | M4 | E12-S01, E10-S04, E05-S03, E09-S14, E05-S09 | M | Draft - Not Approved | - | (1) Forward returns at fixed horizons per pattern/scan with the point-in-time universe, no tuning on test windows; detection records are taken as originally produced, never re-scored with future data; (2) evaluation proven look-ahead-safe by a truncation test and a revision-visibility test (or the limitation recorded); (3) deterministic, records the dataset version |
+| E12-S03 | Validation report with sample sizes and caveats | M4 | E12-S02 | M | Draft - Not Approved | - | (1) Reports n, dispersion, survivorship and small-sample caveats; (2) empirical stats clearly separate from the evidence score, never presented as success probability; (3) JSON and text; disclaimer |
+| E12-S04 | Surface outcome statistics in `explain` output | M4 | E12-S03, E13-S06 | S | Draft - Not Approved | - | (1) `explain` shows historical outcome stats with sample sizes in a separate block; (2) suppressed or labelled when n below threshold; (3) golden test |
+
+
+### E13 CLI (M1 generic framework and data commands; M2 analyze; M3 scan/rank/explain)
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E13-S01 | ARCH (Light): CLI framework, command conventions, output formats, exit codes (`docs/architecture/cli-design.md`) | M1 | E02-S01 | S | Draft - Not Approved | - | (1) Tier Light; topics 1,4,6,10,18; (2) generic design: command tree conventions, flags, config precedence, text/JSON (and CSV for tabular outputs), exit-code table incl. the data-quality refusal code; Cobra is the PREFERRED default, final choice here; (3) later scanner/ranking commands extend it through their own stories; no scanner/ranking dependency; (4) no shell-completion or presentation infrastructure in v1; (5) Authorization and Acceptance recorded |
+| E13-S02 | CLI skeleton, global flags, version, exit codes | M1 | E13-S01, E02-S05, E02-S06 | M | Draft - Not Approved | - | (1) Root command, `version`, `help`; (2) error-to-exit-code mapping tested; (3) no business logic in cmd package |
+| E13-S03 | Output formatters (text, JSON, CSV for tabular results) | M1 | E13-S02 | M | Draft - Not Approved | - | (1) One result model rendered as text and JSON for all commands and CSV for tabular outputs; (2) JSON schema versioned; includes disclaimer and data-quality status fields; (3) CSV quoting tests |
+| E13-S04 | `universe` and `data` commands (universe list, init/backfill/update, status) | M1 | E13-S03, E06-S07, E05-S02, E14-S02 | M | Draft - Not Approved | - | (1) Commands drive the orchestrator with progress to stderr; (2) `data status` shows coverage, last update, quarantine counts and quality status; (3) fixture integration test |
+| E13-S08 | `bars show` and `bars export` commands | M1 | E13-S03, E04-S05, E07-S05 | M | Draft - Not Approved | - | (1) Shows/exports raw bars for symbol and range in text/JSON/CSV; (2) output labelled RAW and carries per-bar/series quality status; (3) diagnostic inspection is allowed for UNTRUSTED data and says so; (4) unknown/delisted symbol gives a clear error |
+| E13-S05 | `analyze <symbol>` command (indicators, 52-week high/low, support/resistance, breakouts) | M2 | E13-S03, E07-S06, E08-S08, E08-S09, E09-S08, E05-S07, E14-S04 | M | Draft - Not Approved | - | (1) Shows core indicators, rolling 52-week high/low with distances (explicit insufficient-history result where applicable), S/R, breakouts and data-quality status; UNTRUSTED data is refused, DEGRADED results are labelled per E07-S06; (2) records the dataset version in run history; (3) unknown/delisted symbol error; text/JSON/CSV as applicable |
+| E13-S06 | `scan`, `rank`, `explain` commands | M3 | E13-S03, E10-S04, E10-S05, E11-S05 | M | Draft - Not Approved | - | (1) Run preset or typed scan, top-N, filters; (2) explain prints evidence, risks, quality status; (3) distinct exit codes for no-results vs error |
+| E13-S09 | `analyze`: add core patterns and pattern quality score | M3 | E13-S05, E09-S14, E11-S06 | S | Draft - Not Approved | - | (1) Patterns listed with evidence score and disclaimer; (2) not-a-probability wording enforced; (3) 3 formats |
+| E13-S07 | CLI golden output tests and help text | M3 | E13-S04, E13-S05, E13-S06, E13-S08, E13-S09 | M | Draft - Not Approved | - | (1) Snapshot tests per command and format; (2) help text reviewed for non-advice language; (3) shell completion is NOT part of v1 (deferred D-17) |
+
+
+### E14 Platform: config, observability, run history, security (M1-M2; scheduling M5)
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E14-S01 | ARCH (Light): configuration, observability, run history (`docs/architecture/platform-config-observability.md`) | M1 | E02-S01 | S | Draft - Not Approved | - | (1) Tier Light; topics 4,6,7,10,18; (2) config format, precedence, no-secrets policy; (3) log fields, run-history model incl. dataset hash; (4) Authorization and Acceptance recorded |
+| E14-S02 | Configuration loading and validation | M1 | E14-S01, E02-S05 | M | Draft - Not Approved | - | (1) Straightforward defaults < file < env < flags precedence tested; (2) unknown keys rejected; (3) config hash; (4) no secrets in config files; no configuration abstraction layers |
+| E14-S03 | Structured logging (slog) and run summaries | M1 | E14-S01 | M | Draft - Not Approved | - | (1) Leveled structured logs via Go `log/slog` with run ID; (2) simple timing/counter summary - no metrics framework; (3) no sensitive data logged (test) |
+| E14-S04 | Run history table | M2 | E14-S01, E04-S02, E05-S09 | M | Draft - Not Approved | - | (1) Simple run-history table recording command, args hash, versions, dataset version, config hash, data-quality status, outcome (required for reproducibility); no separate audit infrastructure; (2) query last N runs; (3) migration included |
+| E14-S05 | Scheduling helpers (launchd plist / cron snippet generation, catch-up logic) | M5 | E13-S04, E14-S02 | S | Draft - Not Approved | - | (1) Prints snippets only, never installs; (2) catch-up via calendar; (3) IST timing documented |
+| E14-S06 | Security and supply-chain review | M1 | E14-S02, E06-S03 | M | Draft - Not Approved | - | (1) Dependency licence/vulnerability scan procedure (tool selected here); (2) secrets scan, data-dir permissions; (3) TLS verification enforced; (4) loopback-only binding checklist for the viewer (127.0.0.1; no 0.0.0.0 or external binding) |
+
+
+### E15 Local build and documentation (M1 and M3; no architecture story; E15-S01 holds a short ADR)
+Cross-platform release automation is Deferred (D-05).
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E15-S01 | Local build script (developer machine only) with short ADR | M1 | E02-S03, E13-S02 | S | Draft - Not Approved | - | (1) ADR: versioning and CGO consequences from E04-S01 (cross-platform packaging explicitly out of scope); (2) local script builds a binary embedding version/commit; (3) no CI release workflow |
+| E15-S02 | User documentation: quickstart and CLI reference | M3 | E13-S07 | M | Draft - Not Approved | - | (1) Quickstart from empty machine to first scan and first chart; (2) CLI reference checked against help; (3) disclaimer and data-source caveats prominent |
+| E15-S03 | Methodology docs: indicator, pattern and scoring definitions | M3 | E08-S08, E09-S14, E11-S06 | M | Draft - Not Approved | - | (1) Formula and default for each core indicator/pattern; (2) known limitations and false-positive modes; (3) states evidence score is not a probability; (4) docs checked against registry (test) |
+| E15-S04 | Data provenance, legal notice and third-party licence notices | M1 | E01-S09, E02-S02 | S | Draft - Not Approved | - | (1) Data-source terms summary with owner sign-off, non-advice notice; (2) dependency licence list; (3) users responsible for source ToS compliance |
+
+
+### E16 Basic local chart viewer (M1 candlestick + volume; M2/M3 overlays); independent of any scanner dashboard
+Local-only HTTP server bound to 127.0.0.1 (no external binding); no dependency on scanner or ranking.
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E16-S01 | ARCH (Standard): local viewer and JSON API (`docs/architecture/viewer-api.md`) | M1 | E02-S01, E13-S01 | M | Draft - Not Approved | - | (1) Tier Standard; topics 1,4,6,8,10,13,17,18; (2) resources (symbols, bars, quality status; later overlays), reuse of the CLI result model; (3) v1 binds 127.0.0.1 only: no 0.0.0.0 or external binding, no remote access, authentication service or multi-user features; Host/Origin/CSRF/DNS-rebinding checks; (4) lightweight TypeScript front end (PREFERRED) served by the Go `net/http` server with embedded built assets; decide how build output and any lockfile fit the 400-line cap with no exclusions; (5) extension path to E18 without designing it; (6) Authorization and Acceptance recorded |
+| E16-S02 | Charting library evaluation and ADR | M1 | E16-S01 | M | Draft - Not Approved | - | (1) Candidates scored on licence, size, offline operation, candlestick+volume+overlay support; TradingView Lightweight Charts is the PREFERRED candidate subject to licence and dependency review; (2) decision recorded (PROPOSED until owner accepts); (3) how the dependency is introduced under the 400-line cap with no exclusions (lockfile/bundle size); if impossible within policy, report the conflict to the owner - do not circumvent; (4) prototype <=400 lines |
+| E16-S03 | Local server skeleton bound to 127.0.0.1 with security headers | M1 | E16-S01, E14-S06 | M | Draft - Not Approved | - | (1) Binds 127.0.0.1 only; there is no flag or setting for 0.0.0.0 or any external address, and non-loopback addresses are rejected by config validation (tests assert the listener address); (2) Host/Origin validation tests; (3) graceful shutdown |
+| E16-S04 | API endpoints: symbols, raw bars, data-quality status | M1 | E16-S03, E04-S05, E07-S05, E05-S02 | M | Draft - Not Approved | - | (1) JSON matches CLI result schema incl. disclaimer and quality status; (2) pagination limits; (3) contract tests |
+| E16-S05 | Viewer asset pipeline and page shell (embedded assets) | M1 | E16-S02, E16-S03 | M | Draft - Not Approved | - | (1) Works offline from the single binary; (2) shell with symbol search and disclaimer; (3) generated assets/lockfiles count toward the cap and are introduced only in compliant PRs per E16-S02's decision; (4) <=400 lines per PR |
+| E16-S06 | Candlestick + volume chart view with quality badge | M1 | E16-S05, E16-S04 | M | Draft - Not Approved | - | (1) Candlestick and volume for a selected symbol/range, labelled RAW unadjusted; (2) data-quality badge and quarantined-bar markers; UNTRUSTED data is shown only as a labelled diagnostic view; (3) works offline |
+| E16-S07 | API: indicator series, S/R zones, breakout markers | M2 | E16-S04, E08-S08, E09-S08, E07-S06, E05-S07 | M | Draft - Not Approved | - | (1) Endpoints return core indicators, zones, breakouts with quality status; (2) adjusted series offered only from confirmed actions and labelled; (3) contract tests |
+| E16-S08 | Chart overlays UI (moving averages, Bollinger, S/R, breakouts) | M2 | E16-S06, E16-S07 | M | Draft - Not Approved | - | (1) Toggleable overlays; (2) quality status visible; (3) disclaimer visible |
+| E16-S09 | Pattern markers with evidence score on chart | M3 | E16-S08, E09-S14 | S | Draft - Not Approved | - | (1) Core pattern markers with evidence score and not-a-probability label; (2) evidence list on click |
+
+
+### E18 Advanced scanner dashboard (M5; post-v1)
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E18-S01 | ARCH (Standard): advanced dashboard and scanner API (`docs/architecture/advanced-dashboard.md`) | M5 | E16-S01, E11-S01, E10-S01 | M | Draft - Not Approved | - | (1) Tier Standard; topics 1,4,6,8,10,13,18; (2) scans/rankings resources building on the E16 API; (3) Authorization and Acceptance recorded |
+| E18-S02 | API endpoints: scans and rankings | M5 | E18-S01, E10-S06, E11-S06, E16-S04 | M | Draft - Not Approved | - | (1) JSON matches CLI schema; (2) pagination; (3) contract tests |
+| E18-S03 | Scanner table with sort/filter and evidence drawer | M5 | E18-S02, E16-S06 | L | Draft - Not Approved | - | (1) Sortable/filterable table, evidence drawer, quality status, disclaimer; (2) works offline; (3) PR plan: PR1 table, PR2 drawer, each <=400 lines |
+
+
+### E19 Watchlists and alerts (M5; post-v1)
+| ID | Title | MS | Depends on | Size | Status | PRs | Acceptance criteria |
+|---|---|---|---|---|---|---|---|
+| E19-S01 | ARCH (Light): watchlists and alerts | M5 | E13-S01, E11-S01 | S | Draft - Not Approved | - | (1) Tier Light; topics 4,6,7,10,18; (2) local-only alert delivery (no external services); (3) Authorization and Acceptance recorded |
+| E19-S02 | Watchlists: storage and CLI commands | M5 | E19-S01, E04-S02, E13-S03 | M | Draft - Not Approved | - | (1) Create/list/edit watchlists persisted with migration; (2) scan restricted to a watchlist; (3) tests |
+| E19-S03 | Local alerts on watchlist scan results | M5 | E19-S02, E10-S06 | M | Draft - Not Approved | - | (1) Alert rules over scan results with data-quality status honoured; (2) terminal/file output only; (3) deduplicated and deterministic |
+
+
+### E17 Deferred stories register (no active stories; nothing here may start or be depended on by a required story)
+| D-ID | What | Old ID | Intended milestone | Rationale | Must be true before activation |
+|---|---|---|---|---|---|
+| D-01 | Cross-source data reconciliation | E07-S04 | M5+ (post-v1) | Needs two providers; v1 uses one | D-02 active; owner approves second source |
+| D-02 | Second provider adapter | E06-S06 (part) | M5+ (post-v1) | Exactly ONE provider in M1-M3 (premature complexity) | Provider interface (E06-S02) accepted and stable; E01-S09 lists a viable second source; ToS reviewed |
+| D-03 | Automatic provider failover and priority policy | E06-S06 (part) | M5+ (post-v1) | Needs D-02; adds failure modes | D-02 done; owner approves failure policy |
+| D-04 | Declarative scan rule language / DSL | E10-S02 (part) | M5+ (post-v1) | Go-coded or typed scans suffice; extension point kept (AR5) | M3 scanner accepted; concrete need shown by real scan definitions; owner approves grammar |
+| D-05 | Cross-platform release automation, packaging, CI release workflow | E15-S01 (part) | M5+ (post-v1) | M1-M3 need a local binary only | M3 done; owner wants distribution |
+| D-06 | Full strategy backtesting (entries/exits, costs, portfolio) | E12-S02/S03 (part) | post-v1 | Basic signal validation (E12, M4) covers v1 | E12 accepted; owner approves backtest scope and costs model |
+| D-07 | Intraday and live data, incl. feasibility note | E17-S01 | post-v1 | Out of v1; needs source and storage re-architecture | v1 stable; free-source ToS feasible; owner go-ahead |
+| D-08 | Optional AI explanation layer note | E17-S02 | post-v1 | Analytics must stay deterministic without it | E11 accepted; owner request; privacy review |
+| D-09 | Additional oscillators: ROC, Stochastic, CCI, Williams %R | E08-S04 (part) | M4 (deferred, optional) | Core set suffices for M2-M3 | E08-S08 done; owner picks which |
+| D-10 | Additional trend/volatility indicators: WMA, Donchian, Ichimoku, Supertrend, VWAP-style (daily) | E08-S03/S05 (part) | M4/M5+ | Not core; VWAP-style is weak on EOD data | E08-S08 done; owner picks which |
+| D-11 | Relative strength vs a benchmark index and index series ingestion (rolling 52-week high/low was promoted into v1: E08-S09) | E08-S07 (part) | M4 (deferred, optional) | Needs index data (E01-S07 outcome) beyond core | Index source viable; E05-S03 done |
+| D-12 | Head and shoulders / inverse | E09-S10 | M4 (deferred, optional) | Complex pattern; core patterns first | E09-S14 done; labelled examples from owner |
+| D-13 | Cup and handle | E09-S13 | M4 (deferred, optional) | Complex pattern | As D-12 |
+| D-14 | Wedges, channels, rounding bottoms, pennants, harmonic patterns | E09-S12 (part), new | M4/M5+ | Complex/subjective patterns | As D-12; E12 stats show core patterns add value |
+| D-15 | Dividend-adjusted / total-return series and analysis | new (v0.3) | post-v1 | Default series is split/bonus-adjusted; dividend data/evidence not required for v1 | v1 accepted; reliable dividend source evidenced; owner approves |
+| D-16 | Instrument classes other than NSE EQ equities (SME, ETFs, REITs/InvITs, other series) | new (v0.3) | post-v1 | Universe is NSE EQ equities initially | v1 accepted; owner picks classes; per-class data and adjustment policy |
+| D-17 | Shell completion and presentation polish for the CLI | E13-S07 (part) | M5+ (post-v1) | Functional commands and essential formats first | M3 CLI accepted; owner requests |
+
+
+---
+
+## 15. Risks and technical concerns
+| # | Risk | Mitigation / story |
+|---|---|---|
+| R1 | No free source is legally usable, stable, or deep enough for bulk NSE history; terms may forbid automation | E01 spikes with hard-fail rule (reject sources whose terms prohibit the intended usage); owner acceptance E01-S09; kill-switch design E06-S01 |
+| R2 | Corporate-action/symbol-change data unavailable or incomplete => wrong adjusted prices and false patterns | E01-S07, E05-S05 evidence-gated confirmation, E05-S08 flag-or-exclude policy, E07-S03 flag-only detection |
+| R3 | Survivorship bias (delisted names missing) distorting scans/validation | E05-S03 point-in-time universe, E12 caveats, report caveats |
+| R4 | Look-ahead bias in pivots, patterns, adjustment, revisions and validation | Signal lifecycle (section 10), E09-S04 truncation and immutability harness, E04-S04 revision times, E12-S01/S02 revision-visibility rule |
+| R5 | CGO deployment/cross-compile friction or storage concurrency limits | CGO permitted; implications documented before selection (E01-S08); E04-S01 decision; local build only in M1-M3 |
+| R6 | Source format drift breaks parsers silently | Contract tests, hard errors on unknown schema, fixtures (E06-S02/S05) |
+| R7 | Pattern definitions subjective; low precision creates false confidence | Parameterised rules, labelled fixtures E09-S14, outcome stats E12 |
+| R8 | Output perceived as investment advice | E11-S06 enforced disclaimer, wording checklist, E15-S04 |
+| R9 | 400-line PR limit with no exclusions inflates story count; docs-heavy architecture stories | Tiered depth, docs split into as many PRs as needed, L-story PR plans |
+| R10 | Individual architecture authorization/acceptance latency stalls the pipeline (no batch approvals) | Light/Standard tiers, parallel branches (see critical path); latency is excluded from effort units |
+| R11 | An unapproved identity or destination is used | Installed local guards, mandatory CI identity check E03-S05, tag check E03-S06, section 3 |
+| R12 | Memory/time budget missed for universe scan | Streaming design, E10-S07 benchmark, E08-S08 budgets |
+| R13 | Float rounding differences vs reference platforms | Tolerance policy E08-S02, ADR E02-S02 |
+| R14 | Corporate actions wrongly inferred from price/volume discontinuities | Detection flags only (E07-S03); CONFIRMED needs cited evidence or owner override (E05-S05); raw preserved (E04-S04); tests prove no auto-confirmation |
+| R15 | Stale/incomplete/quarantined data silently produces trusted results | Ingest-time quarantine (E06-S07), analysis gate (E07-S06), UNTRUSTED exclusion and DEGRADED labelling in scans (E10-S04) |
+| R16 | Heuristic score misread as probability of investment success | AR10, E09-S14, E11-S02, E11-S06 guard, E12-S03 separate empirical stats with sample sizes |
+| R17 | Scope creep (extra providers, DSL, AI, intraday, exotic patterns, full backtesting, extra instrument classes) | Deferred register E17 with activation conditions; no required story may depend on deferred ones |
+| R18 | Server-side required checks or branch protection may be unavailable on the hosting plan/visibility, leaving CI checks advisory | E03-S04 capability verification; limitation reported with an owner-controlled alternative; advisory checks never described as mandatory; manual verification procedure remains |
+| R19 | Corrections, revisions or late-known corporate actions leak into historical evaluation | Revision/availability times (AR12), E04-S04/S05, E05-S06 knowledge time, E12 limitation statements |
+| R20 | Front-end dependencies, lockfiles or bundles exceed the 400-line cap with no exclusions | E16-S02 decides how to introduce the charting dependency compliantly; if impossible, the conflict is reported to the owner - never circumvented (minification and splitting are prohibited) |
+| R21 | The bootstrap sequence is mishandled (direct commits beyond the initial one, oversize baseline PR) | Section 2.1, E00-S06, G-BOOT |
+
+## 16. Owner questions - status after baseline acceptance (2026-12-04)
+Resolved: baseline acceptance as v1.0; E00-S06 authorization; the six narrowings and new deferrals; closure of E00-S02. Open only when triggered (nothing needs an answer now):
+1. If E03-S04 finds that mandatory server-side checks are unavailable on the hosting plan/repository visibility, the exact limitation is reported and the owner chooses an alternative; no subscription is bought and no visibility changed without explicit owner approval.
+2. If a required dependency (for example the charting library, E16-S02) cannot be introduced through compliant PRs under the 400-line cap with no exclusions, the affected story stops and the owner decides among reported alternatives.
+
+## 17. Remaining genuine architecture and feasibility decisions (all PROPOSED / AWAITING their owning story)
+Primary data provider and terms (E01-S09); storage engine SQLite vs DuckDB and CGO consequences (E01-S08, E04-S01); numeric representation (E02-S02); revision model details and current-revision rule (E04-S01); rights/merger/demerger policy details (E05-S01, E05-S08); data-quality thresholds (E07-S01); 52-week window - calendar vs trading-session approximation (E08-S01); scan definition format (E10-S01); DEGRADED ranking policy (E10-S01, E11-S01); CLI framework, Cobra preferred (E13-S01); charting library and front-end build approach (E16-S01, E16-S02); lint/static tools (E02-S04); vulnerability/licence tooling (E14-S06); identity-policy source for CI (E03-S01); server-side enforcement capability (E03-S04); Go version (E02-S02, current stable at that time).
+
+## 18. Model usage
+- Orchestrator: Sonnet 5.5 (this session; coordination, verification, this section). Tokens/cost not exposed to the agent.
+- Planning worker (v0.1): 1 x Sonnet, medium effort. Reported usage: ~104.6k tokens, 2 tool calls, ~5.2 min.
+- v0.2 revision worker: 1 x Sonnet, medium effort. Reported usage: ~174.9k tokens, 11 tool calls, ~9.0 min.
+- v0.3 revision: performed directly in the orchestrator session with deterministic scripts; no workers or reviewers. Effort level of the session is not visible to the agent; token usage and cost not exposed.
+- Baseline acceptance step (v1.0 promotion, final verification, bootstrap preparation): performed directly in the orchestrator session with deterministic scripts; no workers or reviewers.
+- Opus / Haiku: not used. Dollar cost: not measurable from within the session; check /cost for the authoritative figure.
+
+---
+## Appendix A. History: v0.1 -> v0.2 change summary and ID mapping (retained for traceability)
+**Changes by theme**
+1. Milestones: backlog reorganised into M0-M5 (new MS column; every story has exactly one milestone); phase table replaced by milestone delivery with outcomes and exit criteria (section 12); full strategy backtesting, intraday/live, optional AI, multi-provider, failover, rule DSL, wider release automation, additional indicators and complex patterns moved to the Deferred register (E17), nothing silently removed.
+2. PR enforcement: old GATED E03 stories un-gated; E03-S02 (PR-size check) immediately follows the skeleton E02-S03 in M0; E03-S05 (identity CI, mandatory) added; manual size verification procedure added (section 2); E00-S03 no longer re-asks approved items.
+3. Architecture semantics: two owner gates (Authorization vs Acceptance), new statuses Authorized / In Review / Accepted; dependents wait for Accepted AND Done; tiered doc depth (Light/Standard/Deep) replaces the mandatory 18-heading checklist (kept as a menu) and the fixed "3 doc PRs" rule.
+4. Dependencies: full audit and rewrite. CLI architecture (E13-S01) is generic and no longer depends on scanner/ranking; basic data commands in M1; basic browser viewer in M1 independent of any scanner dashboard (old E16 split into E16 viewer and E18 advanced dashboard); data-quality integrated into ingestion and analysis; no required story depends on a deferred story; E02-S01 no longer depends on any spike; critical path recomputed (section 12).
+5. Data correctness: corporate actions are never inferred automatically (detection only FLAGS; CONFIRMED needs cited source evidence or recorded owner override); stale/incomplete/quarantined data is refused or labelled TRUSTED/DEGRADED/UNTRUSTED and the label propagates; raw prices preserved permanently, adjustment provenance stored, dataset version/hash recorded per analysis run.
+6. Analytics priority: core vs deferred indicators and patterns; basic signal-outcome validation (E12, M4) added to proposed v1; score-is-not-a-probability requirement (AR10, AC in E09-S14, E11-S02, E11-S06, E12-S03/S04).
+7. Premature complexity: no rule DSL, one primary provider, no failover, no AI/intraday architecture, local build only for M1-M3.
+8. Governance: all v0.1 rules preserved; section 3 identity text preserved in full; Questions section rewritten; risks updated; section 18 updated.
+
+**ID mapping (old -> new)**
+| Old ID(s) | New |
+|---|---|
+| E00-S01..S05, E01-S01..S09, E02-S01..S06 | same IDs (E00-S03/S04/S05 reworded, E01-S09 and E02-S01 dependencies narrowed) |
+| E03-S01..S04 | same IDs, un-gated, M0 (S02 PR-size check, S03 build/test/lint, S04 PR template); new E03-S05 identity CI |
+| E04-S01..S06 | same IDs (M1) |
+| E05-S01, S02, S04 | same (M1); E05-S03, S05..S08 same (M2); new E05-S09 |
+| E06-S01..S05, S07 | same (M1); E06-S06 -> Deferred D-02 (second provider) and D-03 (failover) |
+| E07-S01, S02, S05 | same (M1); E07-S03 same (M2, flag-only); E07-S04 -> D-01; new E07-S06 |
+| E08-S01, S02, S06, S08 | same (M2); E08-S03 narrowed to SMA/EMA (WMA -> D-10); E08-S04 narrowed to RSI (ROC, Stochastic, CCI, Williams %R -> D-09); E08-S05 MACD + Bollinger (Donchian -> D-10); E08-S07 OBV, volume SMA, relative volume (52-week H/L and relative strength vs index -> D-11) |
+| E09-S01..S05, S08 | same (M2); E09-S06, S07, S09, S11, S12, S14 same (M3); E09-S10 -> D-12; E09-S13 -> D-13; pennants (from S12) -> D-14 |
+| E10-S01..S07 | same (M3); E10-S02 rescoped to typed scan definitions (rule DSL -> D-04) |
+| E11-S01..S06 | same (M3, reworded for evidence score) |
+| E12-S01..S03 | same IDs (now basic signal-outcome validation, required in M4); full strategy backtesting -> D-06; new E12-S04 |
+| E13-S01..S04 | same (M1; E13-S01 decoupled from scanner/ranking); E13-S05 `analyze` (M2); E13-S06, S07 (M3); new E13-S08 (M1), E13-S09 (M3) |
+| E14-S01..S03, S06 | same (M1); E14-S04 (M2); E14-S05 (M5) |
+| E15-S01 | retitled local build script (M1); cross-platform release automation -> D-05; E15-S02, S03 (M3); E15-S04 (M1) |
+| E16-S01..S03 | same IDs (basic viewer, M1); old E16-S04 -> E16-S04 (bars/quality API) + E16-S07 (overlay API) + E18-S02 (scans/rankings); old E16-S05 -> E16-S05/S06 (shell, candlestick), E16-S08/S09 (overlays), E18-S03 (scanner table); new E18-S01, E19-S01..S03 |
+| E17-S01 | Deferred D-07 |
+| E17-S02 | Deferred D-08 |
+| Removed | none removed outright |
 
