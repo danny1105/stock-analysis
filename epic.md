@@ -56,6 +56,9 @@ Version: 1.0 (accepted 2026-12-04; content identical to v0.3 apart from the acce
 - E14-S03/S04: no metrics framework or separate audit infrastructure; run history still records dataset hash and config hash.
 - E02-S05: standard Go testing facilities preferred; custom test infrastructure only with justification.
 
+**Post-v1.0 owner-approved amendments**
+- **2026-12-08 - recurring-cost policy (separately authorized governance change):** mandatory recurring market-data subscription costs remain zero. Upstox brokerage account maintenance charges up to INR 354 annually, inclusive of applicable taxes, are permitted. The exception applies exclusively to Upstox account maintenance; all other mandatory recurring charges remain prohibited; a charge above the allowance needs separate owner approval; the exception does not establish Upstox's viability or approve it as the primary provider. Updated: objective O4 and the constraints in section 9 of this file, and disqualifier D2 in `docs/research/data-source-evaluation-template.md` (template revision 1.1). No other disqualifier, scoring rule, threshold, evidence requirement or dependency changed.
+
 ## Appendix reference
 History of v0.1 -> v0.2 (including the old-to-new ID mapping) is retained in Appendix A at the end of this file.
 
@@ -119,7 +122,7 @@ Also `Blocked`, `Rejected`, `Deferred` (register E17), and `Not executed (early 
 - O1 Actively discover interesting technical setups across the NSE equity universe (scanner).
 - O2 Analyse individual stocks with deterministic indicators and chart patterns.
 - O3 Rank opportunities and explain evidence and risks (non-advice).
-- O4 Local-first, zero mandatory recurring cost, free data sources only, single Go binary, runs comfortably on 16 GB RAM.
+- O4 Local-first, zero mandatory recurring market-data subscription cost (one narrow owner-approved exception: see section 9), free data sources only, single Go binary, runs comfortably on 16 GB RAM.
 - O5 Modular, extensible, testable; CLI and a basic local browser chart viewer first (M1), advanced scanner dashboard later (M5, post-v1).
 - O6 Trustworthy data: provenance, adjustment correctness, quality checks, survivorship awareness.
 
@@ -138,7 +141,7 @@ NFR1 determinism and reproducibility (same raw data + same confirmed actions + s
 - A5 Index/benchmark series: ASSUMPTION - E01-S07; needed only by deferred relative-strength work (D-11); the 52-week high/low uses the instrument's own series.
 - A6 Float64 for indicator maths with integer-paise storage for prices: ASSUMPTION - decided in E02-S02 with evidence from E08 golden tests.
 - A7 Third-party Go libraries are acceptable subject to licence/vetting policy: ASSUMPTION - E02-S02, E14-S06.
-- Constraints: free data only; private project (public licensing deferred); no Redis, Kafka, Kubernetes, external infrastructure, mandatory AI services or paid data without separate owner approval; local-first; zero mandatory recurring cost; no mandatory AI; independent of all other repos; owner-approved stories only. M1-M3 must not depend on a rule DSL, multiple production providers, provider failover, AI or intraday architecture, or cross-platform release automation (all in the Deferred register; extension-point interfaces are recorded in AR5/AR2).
+- Constraints: free data only; private project (public licensing deferred); no Redis, Kafka, Kubernetes, external infrastructure, mandatory AI services or paid data without separate owner approval; local-first; zero mandatory recurring market-data subscription cost - the only recurring-charge exception (owner-approved 2026-12-08) is the Upstox account-maintenance allowance of up to INR 354 per year, inclusive of applicable taxes: it applies exclusively to Upstox account maintenance, all other mandatory recurring charges remain prohibited, any charge above the allowance needs a separate owner decision, and the exception does not establish Upstox's viability or approve it as the primary provider; no mandatory AI; independent of all other repos; owner-approved stories only. M1-M3 must not depend on a rule DSL, multiple production providers, provider failover, AI or intraday architecture, or cross-platform release automation (all in the Deferred register; extension-point interfaces are recorded in AR5/AR2).
 
 ## 10. Architecture requirements (cross-cutting)
 - AR1 Hexagonal/ports-and-adapters: pure analytical core (`indicators`, `patterns`, `scanner`, `ranking`) with no I/O; adapters for providers, storage, CLI, HTTP.

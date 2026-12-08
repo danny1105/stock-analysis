@@ -1,5 +1,7 @@
 # Data-source evaluation template and scorecard (story E01-S01)
 
+Revision 1.1 (2026-12-08): disqualifier D2 amended by the owner-approved recurring-cost policy; scoring weights, thresholds and the other disqualifiers are unchanged. Revision 1.0: initial version.
+
 Reusable framework for judging whether a free source can supply NSE historical end-of-day (EOD) data for this project. One findings note is written per candidate by copying section 8. This document makes **no claim about any specific provider**; every provider-specific statement belongs in that provider's own findings note.
 
 ## 1. Evidence labels
@@ -15,7 +17,7 @@ Any one of these makes the outcome **NO-GO**, whatever the score. If it cannot b
 | ID | Disqualifier |
 |---|---|
 | D1 | The terms prohibit the intended usage: automated retrieval, local storage/caching, or private analytical use. |
-| D2 | A mandatory recurring monetary cost (subscription, required paid tier, mandatory usage fees) is needed for the data the project requires. Optional paid tiers are recorded but never relied on. |
+| D2 | A mandatory recurring market-data subscription cost, or any other mandatory recurring monetary charge (required paid tier, mandatory usage or account fees), is needed for the data the project requires. Optional paid tiers are recorded but never relied on. **Owner-approved exception (2026-12-08):** Upstox brokerage account maintenance charges up to INR 354 per year, inclusive of applicable taxes, are permitted. The exception applies exclusively to Upstox account maintenance; all other mandatory recurring charges remain disqualifying; a charge above the allowance needs a separate owner decision; the exception does not establish Upstox's viability or approve it as the primary provider. |
 | D3 | Access requires bypassing technical controls (bot protection, rate or session limits) or unauthorised credentials. |
 | D4 | The source cannot supply NSE EQ daily OHLCV history at all. |
 
@@ -71,7 +73,7 @@ The thresholds (75 / 55 / 3 / 2) are PROPOSED defaults, set before any evidence 
 ## 8. Findings note template (copy per candidate)
 ```
 # <candidate> - findings (story E01-Sxx)
-Template version: 1.0 | Date: <YYYY-MM-DD> | Evaluator: <role> | Template weights unchanged: yes/no
+Template version: 1.1 | Date: <YYYY-MM-DD> | Evaluator: <role> | Template weights unchanged: yes/no
 
 ## Terms (quote each clause: text, URL, retrieval date)
 ## Disqualifier check
